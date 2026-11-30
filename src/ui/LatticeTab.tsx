@@ -416,6 +416,14 @@ export function LatticeTab() {
                           })}
                         </Typography.Text>
                       </div>
+                      <div>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {t('lattice.cross.tunnel', {
+                            slot: compositeLattice.cross.slot.toFixed(1),
+                            wall: (lattice?.style.wallThickness ?? wallThickness).toFixed(1),
+                          })}
+                        </Typography.Text>
+                      </div>
                     </div>
                   </Col>
                 )}

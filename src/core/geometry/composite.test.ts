@@ -131,6 +131,46 @@ describe('buildCompositeLattice', () => {
     }
   })
 
+  it('keeps half a wall on each quadrant and a full wall in the cross tunnel', () => {
+    const result = buildCompositeLattice(grid)
+    const base = buildLattice(grid)
+    const wall = base.style.wallThickness
+    const height = base.style.height
+    const { splitX, splitY } = result
+    const byId = new Map(result.parts.map((part) => [part.id, part]))
+    const strip: Rect = { x0: splitX - 2, y0: splitY + 2 - 0.001, x1: splitX + 2, y1: splitY + 2 + 0.001 }
+    const rail = (id: LatticePart['id']): Rect => {
+      const cut = intersection(byId.get(id)!.outline, rectPolygon(strip))
+      const bounds = boundsOf(cut)
+      expect(bounds).not.toBeNull()
+      return bounds!
+    }
+    // The split runs on the cell boundary, so each separate quadrant keeps
+    // exactly half of the 0.8 mm wall at the seam.
+    const left = rail('TL')
+    const right = rail('TR')
+    expect(left.x1 - left.x0).toBeCloseTo(wall / 2, 6)
+    expect(right.x1 - right.x0).toBeCloseTo(wall / 2, 6)
+    expect(right.x0 - left.x1).toBeCloseTo(0, 6)
+
+    // The cross key spans the seam, so its underside tunnel must receive both
+    // halves: the full nominal wall, not one half.
+    const cross = result.cross!
+    const xs = new Set<number>()
+    for (const triangle of cross.assembledTriangles) {
+      if (!triangle.every(([, , z]) => Math.abs(z - height) < 1e-7)) continue
+      for (const [x, y] of triangle) {
+        if (Math.abs(y - splitY) < 1.5 && Math.abs(x - splitX) < 2) {
+          xs.add(Number(x.toFixed(6)))
+        }
+      }
+    }
+    const sorted = [...xs].sort((a, b) => a - b)
+    const tunnelWidth = sorted[sorted.length - 1]! - sorted[0]!
+    expect(tunnelWidth).toBeCloseTo(wall, 6)
+    expect(cross.slot).toBeCloseTo(wall, 6)
+  })
+
   it('spans the whole sheet without adding material in the cell field', () => {
     const base = buildLattice(grid)
     const tight = buildCompositeLattice(grid)

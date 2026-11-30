@@ -289,6 +289,7 @@ export const ru: Dict = {
   'lattice.cross.title': 'Крестовина',
   'lattice.cross.download': 'Скачать крестовину',
   'lattice.cross.arm': 'Ширина луча {width} мм',
+  'lattice.cross.tunnel': 'Паз {slot} мм · стенка листа {wall} мм',
   'lattice.composite.preview': 'Предпросмотр составной решётки (части раздвинуты, крестовина выделена)',
   'lattice.composite.jointCheck':
     'Оранжевый пунктир — один и тот же контур ласточкина хвоста на шипе и на ответном пазе; на разнесённом виде к пазу примыкает белый зазор между частями, поэтому он кажется больше.',

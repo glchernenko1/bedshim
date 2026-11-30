@@ -288,6 +288,7 @@ export const en: Record<string, string> = {
   'lattice.cross.title': 'Centre cross',
   'lattice.cross.download': 'Download centre cross',
   'lattice.cross.arm': 'Arm width {width} mm',
+  'lattice.cross.tunnel': 'Tunnel {slot} mm · sheet wall {wall} mm',
   'lattice.composite.preview': 'Composite lattice preview (parts pulled apart, centre cross highlighted)',
   'lattice.composite.jointCheck':
     'The orange dashed line is the same dovetail outline on both the tenon and its mortise; in the exploded view the white gap between parts touches the mortise, which makes it look larger.',

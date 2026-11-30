@@ -4,10 +4,10 @@ Last updated: 2026-11-27. `SPEC.md` is the contract; this file
 records the implementation state, every deliberate deviation and what is left.
 Read this first when resuming.
 
-## Current state — 2026-11-27 (deploy 0.8.2)
+## Current state — 2026-11-30 (deploy 0.8.3)
 
 The app is now an **online** client-side build: the header badge is the build
-version (`v0.8.2`, injected from `package.json` by Vite), not the old
+version (`v0.8.3`, injected from `package.json` by Vite), not the old
 "offline · no backend" label. GitHub Pages still builds on every push to
 `main` (`.github/workflows/pages.yml`).
 
@@ -63,6 +63,11 @@ separate centre cross**:
   cut half-walls) + `2 × centreClearance`; the outer body stays fixed.
   Total height = 0.6 mm legs + 0.6 mm skin. The FRONT marker is shifted away
   from the bottom dovetail.
+- Each separate quadrant keeps only **half a wall** (0.4 mm for the default
+  0.8 mm wall) at the seam. The cross tunnel spans the seam and receives both
+  halves together, so it is a **full wall** (0.8 mm), not 0.4 mm. A regression
+  test measures the actual quadrant rails and the tunnel ceiling in the cross
+  mesh; the UI now shows `tunnel · sheet wall` next to the cross size.
 - Downloads are per part: four quadrants plus `bedshim-lattice-center-cross.stl`,
   each moved to the print origin. The preview pulls the quadrants apart and
   highlights the orange centre cross. The technical "closed manifold" tag was
@@ -98,7 +103,7 @@ separate centre cross**:
   keeps it at the print origin, and the flat previews draw raised glyphs in a
   darker tone.
 
-Verification: **202 tests in 18 files**, `npm run typecheck` and `npm run build`
+Verification: **203 tests in 18 files**, `npm run typecheck` and `npm run build`
 pass. Deploy by pushing `main`; Pages runs tests and build again.
 
 ## Next session — start here (2026-11-25)

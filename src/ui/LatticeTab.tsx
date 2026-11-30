@@ -49,6 +49,8 @@ export function LatticeTab() {
   const [bridges, setBridges] = useState(4)
   const [bridgeWidth, setBridgeWidth] = useState(2)
   const [labels, setLabels] = useState(true)
+  const [labelStyle, setLabelStyle] = useState<'cut' | 'raised'>('cut')
+  const [labelHeight, setLabelHeight] = useState(0.4)
   const [composite, setComposite] = useState(false)
   const [clearance, setClearance] = useState(0)
   const [centerClearance, setCenterClearance] = useState(0)
@@ -79,8 +81,10 @@ export function LatticeTab() {
       bridges,
       bridgeWidth,
       labels,
+      labelStyle,
+      labelHeight,
     }),
-    [wallThickness, height, outline, margin, frame, rim, bridges, bridgeWidth, labels],
+    [wallThickness, height, outline, margin, frame, rim, bridges, bridgeWidth, labels, labelStyle, labelHeight],
   )
 
   const lattice = useMemo(() => (grid ? buildLattice(grid, style) : null), [grid, style])
@@ -95,7 +99,13 @@ export function LatticeTab() {
 
   const latticeSvg = useMemo(() => {
     if (compositeLattice) return buildCompositeSvg(compositeLattice)
-    return lattice ? buildLatticeSvg(lattice.outline, lattice.sheet) : ''
+    return lattice
+      ? buildLatticeSvg(
+          lattice.outline,
+          lattice.sheet,
+          lattice.raised?.glyphs.map((glyph) => glyph.outline) ?? [],
+        )
+      : ''
   }, [lattice, compositeLattice])
 
   if (!measurement || !mesh) {
@@ -268,6 +278,36 @@ export function LatticeTab() {
                   onChange={(checked) => setLabels(checked)}
                 />
               </div>
+            </Col>
+            <Col xs={24} sm={16} md={12}>
+              <Tooltip title={t('lattice.field.labelStyle.hint')} placement="topLeft">
+                <Typography.Text type="secondary">{t('lattice.field.labelStyle')}</Typography.Text>
+              </Tooltip>
+              <Segmented<'cut' | 'raised'>
+                block
+                value={labelStyle}
+                disabled={!labels || outline === 'grid' || outline === 'plate'}
+                onChange={(value) => setLabelStyle(value)}
+                options={[
+                  { label: t('lattice.labelStyle.cut'), value: 'cut' },
+                  { label: t('lattice.labelStyle.raised'), value: 'raised' },
+                ]}
+              />
+            </Col>
+            <Col xs={12} sm={8} md={6}>
+              <Tooltip title={t('lattice.field.labelHeight.hint')} placement="topLeft">
+                <Typography.Text type="secondary">{t('lattice.field.labelHeight')}</Typography.Text>
+              </Tooltip>
+              <InputNumber
+                min={0.1}
+                max={2}
+                step={0.1}
+                precision={2}
+                disabled={!labels || labelStyle !== 'raised'}
+                value={labelHeight}
+                onChange={(value) => value !== null && setLabelHeight(value)}
+                style={{ width: '100%' }}
+              />
             </Col>
             <Col xs={24} md={12}>
               <Tooltip title={t('lattice.composite.hint')} placement="topLeft">
@@ -444,6 +484,11 @@ export function LatticeTab() {
           style={{ background: '#fff', borderRadius: 6, overflow: 'auto', padding: 8 }}
           dangerouslySetInnerHTML={{ __html: latticeSvg }}
         />
+        {compositeLattice && (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {t('lattice.composite.jointCheck')}
+          </Typography.Text>
+        )}
       </Card>
     </Space>
   )

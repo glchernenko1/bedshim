@@ -2,15 +2,20 @@ import type { Grid } from '../grid'
 import type { CoreMessage } from '../messages'
 import { extrude, inspectMesh, outward, type ManifoldReport, type Triangle } from './extrude'
 import {
+  boundsOf,
   difference,
   orient,
   rectangle,
+  union,
   unionGeoms,
   type MultiPolygon,
   type Polygon,
   type Rect,
   type Ring,
 } from './polygon'
+
+/** Cut the labels into the sheet or print them on top of it. */
+export type LabelStyle = 'cut' | 'raised'
 
 export interface LatticeStyle {
   /** Printed wall between two cell holes, mm. Default 0.8 (two 0.4 perimeters). */
@@ -38,11 +43,36 @@ export interface LatticeStyle {
   /** Cut row/column stencil labels in the cell rim. Default true. */
   labels?: boolean
   /**
+   * 'cut' recesses the glyphs into the sheet, 'raised' prints them as an
+   * embossed layer on the top face. Default 'cut'.
+   */
+  labelStyle?: LabelStyle
+  /** Height of the raised glyphs above the plate, mm. Default 0.4. */
+  labelHeight?: number
+  /**
    * X centre of the FRONT arrow/notch. Defaults to the sheet centre. The
    * composite lattice moves it away from the split so the edge dovetail has
    * solid frame material.
    */
   frontCentre?: number
+}
+
+export interface LatticeRaisedGlyph {
+  /** Merged glyph outline, one polygon set per character. */
+  outline: MultiPolygon
+  /** Closed solid lifted onto the plate top, in plate coordinates. */
+  triangles: Triangle[]
+  bounds: Rect
+}
+
+export interface LatticeRaisedLabels {
+  glyphs: LatticeRaisedGlyph[]
+  /** All glyph solids, in plate coordinates. */
+  triangles: Triangle[]
+  /** Height above the plate top face, mm. */
+  height: number
+  /** Depth the glyph base sinks into the plate so the slicer fuses them. */
+  embed: number
 }
 
 export interface LatticeResult {
@@ -53,6 +83,8 @@ export interface LatticeResult {
   sheet: Rect
   /** 2D sheet with every cutout. */
   outline: MultiPolygon
+  /** Embossed glyph solids when `labelStyle` is 'raised', otherwise null. */
+  raised: LatticeRaisedLabels | null
   /** True when the full-plate frame + bridges design was used. */
   framed: boolean
   warnings: CoreMessage[]
@@ -114,35 +146,89 @@ const PIXEL_GLYPHS: Record<string, readonly string[]> = {
 }
 
 /**
- * Pixel-stencil text as isolated square holes. A 3×5 glyph at 5 mm height gives
+ * Pixel-stencil text as small square holes. A 3×5 glyph at 5 mm height gives
  * 1 mm pitch, 0.62 mm holes and 0.38 mm walls — printable with a 0.4 nozzle and
  * with no floating counters (unlike a closed outline font).
  */
 function pixelLabelHoles(text: string, centreX: number, centreY: number, height = 5): Polygon[] {
+  return pixelRects(text, centreX, centreY, height, 0.62).map((rect) => [
+    orient(rectangle(rect.x0, rect.y0, rect.x1, rect.y1), true),
+  ])
+}
+
+/** Glyph pixels as rectangles; `fill` is the pixel side as a fraction of the pitch. */
+function pixelRects(
+  text: string,
+  centreX: number,
+  centreY: number,
+  height: number,
+  fill: number,
+): Rect[] {
   const pitch = height / 5
-  const hole = pitch * 0.62
+  const size = pitch * fill
   const glyphWidth = pitch * 3
   const spacing = pitch * 1.1
   const total = text.length * glyphWidth + (text.length - 1) * spacing
   const left = centreX - total / 2
   const bottom = centreY - height / 2
-  const holes: Polygon[] = []
+  const rects: Rect[] = []
   for (let charIndex = 0; charIndex < text.length; charIndex++) {
     const bitmap = PIXEL_GLYPHS[text[charIndex]!] ?? PIXEL_GLYPHS['?'] ?? []
     for (let row = 0; row < 5; row++) {
       for (let col = 0; col < 3; col++) {
         if (bitmap[row]?.[col] !== '1') continue
-        const x = left + charIndex * (glyphWidth + spacing) + col * pitch + (pitch - hole) / 2
-        const y = bottom + (4 - row) * pitch + (pitch - hole) / 2
-        holes.push([orient(rectangle(x, y, x + hole, y + hole), true)])
+        const x = left + charIndex * (glyphWidth + spacing) + col * pitch + (pitch - size) / 2
+        const y = bottom + (4 - row) * pitch + (pitch - size) / 2
+        rects.push({ x0: x, y0: y, x1: x + size, y1: y + size })
       }
     }
   }
-  return holes
+  return rects
+}
+
+/**
+ * Embossed glyph outlines: the same pixel stencil with the pixels fused into one
+ * closed shape per character, so each letter or number prints as a single solid.
+ */
+function pixelLabelGlyphs(text: string, centreX: number, centreY: number, height: number): MultiPolygon[] {
+  const pitch = height / 5
+  // Slight overlap between neighbouring pixels keeps polygon-clipping from
+  // leaving hairline seams between cells that only share an edge.
+  const fill = 1.02
+  const glyphWidth = pitch * 3
+  const spacing = pitch * 1.1
+  const total = text.length * glyphWidth + (text.length - 1) * spacing
+  const left = centreX - total / 2
+  const bottom = centreY - height / 2
+  const glyphs: MultiPolygon[] = []
+  for (let charIndex = 0; charIndex < text.length; charIndex++) {
+    const bitmap = PIXEL_GLYPHS[text[charIndex]!] ?? PIXEL_GLYPHS['?'] ?? []
+    const pixels: Polygon[] = []
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 3; col++) {
+        if (bitmap[row]?.[col] !== '1') continue
+        const x =
+          left + charIndex * (glyphWidth + spacing) + col * pitch + (pitch - pitch * fill) / 2
+        const y = bottom + (4 - row) * pitch + (pitch - pitch * fill) / 2
+        pixels.push([orient(rectangle(x, y, x + pitch * fill, y + pitch * fill), true)])
+      }
+    }
+    if (pixels.length === 0) continue
+    const merged = union(pixels)
+    if (merged.length > 0) glyphs.push(merged)
+  }
+  return glyphs
 }
 
 /** A solid strip between the cell grid and the sheet edge: [low, high]. */
 type Band = readonly [number, number]
+
+/** One label drawn at a fixed point inside a solid band. */
+interface LabelPlacement {
+  text: string
+  centreX: number
+  centreY: number
+}
 
 /**
  * Column numbers on the top/bottom bands and row letters on the left/right
@@ -150,11 +236,11 @@ type Band = readonly [number, number]
  * the same helper serves the framed design (labels in the cell rim) and the
  * extended tight sheet (labels in the plate border).
  */
-function cellLabelHoles(
+function cellLabelPlacements(
   grid: Grid,
   labelHeight: number,
   bands: { top?: Band; bottom?: Band; left?: Band; right?: Band },
-): Polygon[] {
+): LabelPlacement[] {
   if (labelHeight <= 2.5) return []
   const columns = new Map<number, number>()
   for (const cell of grid.cells) {
@@ -169,26 +255,46 @@ function cellLabelHoles(
       })
     }
   }
-  const holes: Polygon[] = []
+  const placements: LabelPlacement[] = []
   const numbers = (band: Band): void => {
     if (band[1] - band[0] < labelHeight + 0.8) return
     const centreY = (band[0] + band[1]) / 2
     for (const [col, centreX] of columns) {
-      holes.push(...pixelLabelHoles(String(col + 1), centreX, centreY, labelHeight))
+      placements.push({ text: String(col + 1), centreX, centreY })
     }
   }
   const letters = (band: Band): void => {
     if (band[1] - band[0] < labelHeight * 0.7) return
     const centreX = (band[0] + band[1]) / 2
     for (const { centreY, label } of rows.values()) {
-      holes.push(...pixelLabelHoles(label, centreX, centreY, labelHeight))
+      placements.push({ text: label, centreX, centreY })
     }
   }
   if (bands.top) numbers(bands.top)
   if (bands.bottom) numbers(bands.bottom)
   if (bands.left) letters(bands.left)
   if (bands.right) letters(bands.right)
-  return holes
+  return placements
+}
+
+function cellLabelHoles(
+  grid: Grid,
+  labelHeight: number,
+  bands: { top?: Band; bottom?: Band; left?: Band; right?: Band },
+): Polygon[] {
+  return cellLabelPlacements(grid, labelHeight, bands).flatMap(({ text, centreX, centreY }) =>
+    pixelLabelHoles(text, centreX, centreY, labelHeight),
+  )
+}
+
+function cellLabelGlyphs(
+  grid: Grid,
+  labelHeight: number,
+  bands: { top?: Band; bottom?: Band; left?: Band; right?: Band },
+): MultiPolygon[] {
+  return cellLabelPlacements(grid, labelHeight, bands).flatMap(({ text, centreX, centreY }) =>
+    pixelLabelGlyphs(text, centreX, centreY, labelHeight),
+  )
 }
 
 /** Arrow cut in the front margin of a plate-sized sheet. */
@@ -237,6 +343,8 @@ function cellHoles(grid: Grid, wallThickness: number): Polygon[] {
 interface Shape {
   outline: MultiPolygon
   sheet: Rect
+  /** Merged glyph outlines for the raised label mode, empty when labels are cut. */
+  labelGlyphs: MultiPolygon[]
 }
 
 function buildSimple(
@@ -246,6 +354,7 @@ function buildSimple(
   margin: number,
   front: boolean,
   labels: boolean,
+  labelStyle: LabelStyle,
   frontCentre?: number,
 ): Shape | null {
   const plate = grid.plate
@@ -263,6 +372,7 @@ function buildSimple(
       }
   if (sheet.x1 - sheet.x0 < 1 || sheet.y1 - sheet.y0 < 1) return null
   const labelHoles: Polygon[] = []
+  const labelGlyphs: MultiPolygon[] = []
   if (labels && grid.extendToPlate) {
     const bands = {
       top: [cells.y1, sheet.y1] as Band,
@@ -276,7 +386,12 @@ function buildSimple(
       bands.left[1] - bands.left[0],
       bands.right[1] - bands.right[0],
     )
-    labelHoles.push(...cellLabelHoles(grid, Math.min(5, widest - 0.8), bands))
+    const labelHeight = Math.min(5, widest - 0.8)
+    if (labelStyle === 'raised') {
+      labelGlyphs.push(...cellLabelGlyphs(grid, labelHeight, bands))
+    } else {
+      labelHoles.push(...cellLabelHoles(grid, labelHeight, bands))
+    }
   }
   const cutouts = [...holes, ...labelHoles]
   if (front) {
@@ -286,7 +401,11 @@ function buildSimple(
         : edgeNotch(sheet, 2.5, frontCentre)
     if (marker) cutouts.push(marker)
   }
-  return { outline: difference([orient(rectangle(sheet.x0, sheet.y0, sheet.x1, sheet.y1), true)], cutouts), sheet }
+  return {
+    outline: difference([orient(rectangle(sheet.x0, sheet.y0, sheet.x1, sheet.y1), true)], cutouts),
+    sheet,
+    labelGlyphs,
+  }
 }
 
 /**
@@ -331,16 +450,20 @@ function buildFrame(
   const frameRing = difference([orient(rectangle(0, 0, plate.w, plate.h), true)], frameHoles)
 
   const labelHoles: Polygon[] = []
+  const labelGlyphs: MultiPolygon[] = []
   if (style.labels) {
     const labelHeight = Math.min(5, rim - 0.8)
-    labelHoles.push(
-      ...cellLabelHoles(grid, labelHeight, {
-        top: [cells.y1, rimRect.y1],
-        bottom: [rimRect.y0, cells.y0],
-        left: [rimRect.x0, cells.x0],
-        right: [cells.x1, rimRect.x1],
-      }),
-    )
+    const bands = {
+      top: [cells.y1, rimRect.y1] as Band,
+      bottom: [rimRect.y0, cells.y0] as Band,
+      left: [rimRect.x0, cells.x0] as Band,
+      right: [cells.x1, rimRect.x1] as Band,
+    }
+    if (style.labelStyle === 'raised') {
+      labelGlyphs.push(...cellLabelGlyphs(grid, labelHeight, bands))
+    } else {
+      labelHoles.push(...cellLabelHoles(grid, labelHeight, bands))
+    }
   }
 
   const inner = difference(
@@ -377,7 +500,45 @@ function buildFrame(
 
   const outline = unionGeoms([frameRing, inner, ...bridges])
   if (outline.length === 0) return null
-  return { outline, sheet: { x0: 0, y0: 0, x1: plate.w, y1: plate.h } }
+  return {
+    outline,
+    sheet: { x0: 0, y0: 0, x1: plate.w, y1: plate.h },
+    labelGlyphs,
+  }
+}
+
+/** Depth the raised glyph base sinks into the plate so the slicer fuses them. */
+const LABEL_EMBED = 0.12
+
+/** Turn merged glyph outlines into closed solids sitting on the plate top. */
+function raisedLabels(
+  glyphs: MultiPolygon[],
+  plateHeight: number,
+  labelHeight: number,
+): LatticeRaisedLabels | null {
+  if (glyphs.length === 0 || !(labelHeight > 0)) return null
+  const embed = Math.min(LABEL_EMBED, plateHeight * 0.5)
+  const solids: LatticeRaisedGlyph[] = []
+  for (const outline of glyphs) {
+    const bounds = boundsOf(outline)
+    if (!bounds) continue
+    const triangles = outward(extrude(outline, labelHeight + embed)).map((triangle) => {
+      const [a, b, c] = triangle
+      return [
+        [a[0], a[1], a[2] + plateHeight - embed],
+        [b[0], b[1], b[2] + plateHeight - embed],
+        [c[0], c[1], c[2] + plateHeight - embed],
+      ] as Triangle
+    })
+    solids.push({ outline, triangles, bounds })
+  }
+  if (solids.length === 0) return null
+  return {
+    glyphs: solids,
+    triangles: solids.flatMap((glyph) => glyph.triangles),
+    height: labelHeight,
+    embed,
+  }
 }
 
 /**
@@ -397,6 +558,8 @@ export function buildLattice(grid: Grid, style: LatticeStyle = {}): LatticeResul
   const bridges = Math.max(0, Math.round(style.bridges ?? 4))
   const bridgeWidth = Math.max(0.8, style.bridgeWidth ?? 2)
   const labels = style.labels ?? true
+  const labelStyle = style.labelStyle ?? 'cut'
+  const labelHeight = Math.max(0.1, style.labelHeight ?? 0.4)
   const plate = grid.plate
   const holes = cellHoles(grid, wallThickness)
   const cells = cellBounds(grid)
@@ -418,12 +581,14 @@ export function buildLattice(grid: Grid, style: LatticeStyle = {}): LatticeResul
     bridges,
     bridgeWidth,
     labels,
+    labelStyle,
+    labelHeight,
     frontCentre: style.frontCentre ?? plate.w / 2,
   }
 
   const shape = useFrame
     ? (buildFrame(grid, holes, resolved) ??
-      buildSimple(grid, holes, 'grid', margin, front, labels, style.frontCentre))
+      buildSimple(grid, holes, 'grid', margin, front, labels, labelStyle, style.frontCentre))
     : buildSimple(
         grid,
         holes,
@@ -431,6 +596,7 @@ export function buildLattice(grid: Grid, style: LatticeStyle = {}): LatticeResul
         margin,
         front,
         labels,
+        labelStyle,
         style.frontCentre,
       )
 
@@ -441,16 +607,22 @@ export function buildLattice(grid: Grid, style: LatticeStyle = {}): LatticeResul
       style: resolved,
       sheet: { x0: 0, y0: 0, x1: plate.w, y1: plate.h },
       outline: [],
+      raised: null,
       framed: useFrame,
       warnings: [{ code: 'lattice.warn.notClosed', params: { edges: 0 } }],
     }
   }
 
-  const triangles = outward(extrude(shape.outline, height))
+  const base = outward(extrude(shape.outline, height))
+  const raised = labelStyle === 'raised' ? raisedLabels(shape.labelGlyphs, height, labelHeight) : null
+  const triangles = raised ? [...base, ...raised.triangles] : base
   const manifold = inspectMesh(triangles)
   const warnings: CoreMessage[] = []
   if (!manifold.closed) warnings.push({ code: 'lattice.warn.notClosed', params: { edges: manifold.badEdges } })
-  if (!manifold.connected) warnings.push({ code: 'lattice.warn.disconnected', params: { parts: manifold.components } })
+  // Raised glyphs are intentionally separate solids standing on the plate.
+  if (!manifold.connected && !raised) {
+    warnings.push({ code: 'lattice.warn.disconnected', params: { parts: manifold.components } })
+  }
 
   return {
     triangles,
@@ -458,6 +630,7 @@ export function buildLattice(grid: Grid, style: LatticeStyle = {}): LatticeResul
     style: resolved,
     sheet: shape.sheet,
     outline: shape.outline,
+    raised,
     framed: useFrame,
     warnings,
   }

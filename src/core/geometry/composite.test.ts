@@ -4,12 +4,25 @@ import { buildGrid } from '../grid'
 import { parseMesh } from '../mesh/parse'
 import { buildCompositeLattice, buildCompositeSvg, type LatticePart } from './composite'
 import { buildLattice } from './lattice'
-import { intersection, signedArea, type MultiPolygon } from './polygon'
+import {
+  boundsOf,
+  differenceGeom,
+  intersection,
+  orient,
+  rectToRing,
+  signedArea,
+  type MultiPolygon,
+  type Rect,
+} from './polygon'
 
 function overlapArea(a: MultiPolygon, b: MultiPolygon): number {
   return intersection(a, b)
     .flatMap((polygon) => polygon)
     .reduce((sum, ring) => sum + Math.abs(signedArea(ring)), 0)
+}
+
+function rectPolygon(rect: Rect): MultiPolygon {
+  return [[orient(rectToRing(rect), true)]]
 }
 
 const JOINED: Array<[LatticePart['id'], LatticePart['id']]> = [
@@ -93,6 +106,31 @@ describe('buildCompositeLattice', () => {
     }
   })
 
+  it('cuts every mortise with exactly the same dovetail as its tenon', () => {
+    const noFront = buildCompositeLattice(grid, { front: false })
+    const base = buildLattice(grid, { front: false })
+    const byId = new Map(noFront.parts.map((part) => [part.id, part]))
+    const rects: Record<LatticePart['id'], Rect> = {
+      TL: { x0: noFront.sheet.x0, y0: noFront.splitY, x1: noFront.splitX, y1: noFront.sheet.y1 },
+      TR: { x0: noFront.splitX, y0: noFront.splitY, x1: noFront.sheet.x1, y1: noFront.sheet.y1 },
+      BL: { x0: noFront.sheet.x0, y0: noFront.sheet.y0, x1: noFront.splitX, y1: noFront.splitY },
+      BR: { x0: noFront.splitX, y0: noFront.sheet.y0, x1: noFront.sheet.x1, y1: noFront.splitY },
+    }
+    for (const joint of noFront.joints) {
+      const tenonPart = byId.get(joint.tenon)!
+      const mortisePart = byId.get(joint.mortise)!
+      const mortiseRect = rects[joint.mortise]
+      // Material the tenon adds across the seam.
+      const tenon = intersection(tenonPart.outline, rectPolygon(mortiseRect))
+      // Material the mortise removes from the other side of the same seam.
+      const pocket = differenceGeom(intersection(base.outline, rectPolygon(mortiseRect)), [
+        mortisePart.outline,
+      ])
+      expect(overlapArea(tenon, pocket)).toBeCloseTo(overlapArea(tenon, tenon), 6)
+      expect(boundsOf(pocket)).toEqual(boundsOf(tenon))
+    }
+  })
+
   it('spans the whole sheet without adding material in the cell field', () => {
     const base = buildLattice(grid)
     const tight = buildCompositeLattice(grid)
@@ -152,6 +190,22 @@ describe('buildCompositeLattice', () => {
     expect((svg.match(/<path /g) ?? [])).toHaveLength(5)
     for (const part of result.parts) expect(svg).toContain(`>${part.index}</text>`)
     expect(svg).toContain('>C</text>')
+  })
+
+  it('carries raised labels on the quadrants and keeps them 3D-printable', () => {
+    const cut = buildCompositeLattice(grid, { labels: false })
+    const raised = buildCompositeLattice(grid, { labelStyle: 'raised', labelHeight: 0.4 })
+    const raisedVolume = raised.parts.reduce((sum, part) => sum + part.manifold.volume, 0)
+    const cutVolume = cut.parts.reduce((sum, part) => sum + part.manifold.volume, 0)
+    expect(raised.parts).toHaveLength(4)
+    expect(raisedVolume).toBeGreaterThan(cutVolume)
+    expect(raised.warnings).toEqual([])
+    for (const part of raised.parts) {
+      expect(part.manifold.closed).toBe(true)
+      expect(part.manifold.box.minX).toBeCloseTo(0, 6)
+      expect(part.manifold.box.minY).toBeCloseTo(0, 6)
+      expect(part.manifold.box.maxZ).toBeCloseTo(1, 6)
+    }
   })
 
   it('warns when a tiny grid leaves no usable split line', () => {

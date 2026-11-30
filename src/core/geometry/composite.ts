@@ -39,6 +39,8 @@ export interface LatticeJoint {
   clearance: number
   /** Solid frame band the joint sits in, mm. */
   band: number
+  /** Nominal dovetail ring in assembled coordinates, for the joint check overlay. */
+  shape: Ring
 }
 
 export interface LatticePart {
@@ -48,6 +50,8 @@ export interface LatticePart {
   /** Human-readable position, stable for the UI. */
   position: 'backLeft' | 'backRight' | 'frontLeft' | 'frontRight'
   outline: MultiPolygon
+  /** Embossed glyph outlines carried by this part, for the preview. */
+  raised: MultiPolygon[]
   triangles: Triangle[]
   manifold: ManifoldReport
   /** Bounds in the assembled sheet, for the preview. */
@@ -516,12 +520,16 @@ export function buildCompositeLattice(
       tip: size.tip,
       clearance: actual,
       band,
+      shape: mortise,
     })
   }
 
   const parts: LatticePart[] = []
   const allTriangles: Triangle[] = []
   const ids: LatticePartId[] = ['TL', 'TR', 'BL', 'BR']
+  // Embossed labels sit in the solid outer bands, so each glyph belongs wholly
+  // to one quadrant and can simply follow it to the printable origin.
+  const raisedGlyphs = base.raised?.glyphs ?? []
 
   for (const [order, id] of ids.entries()) {
     let region: MultiPolygon = rectPolygon(rects[id])
@@ -536,7 +544,16 @@ export function buildCompositeLattice(
       warnings.push({ code: 'lattice.warn.compositeEmptyPart', params: { part: id } })
       continue
     }
-    const assembled = outward(extrude(outline, base.style.height))
+    const rect = rects[id]
+    const partGlyphs = raisedGlyphs.filter((glyph) => {
+      const centreX = (glyph.bounds.x0 + glyph.bounds.x1) / 2
+      const centreY = (glyph.bounds.y0 + glyph.bounds.y1) / 2
+      return centreX >= rect.x0 && centreX <= rect.x1 && centreY >= rect.y0 && centreY <= rect.y1
+    })
+    const assembled = [
+      ...outward(extrude(outline, base.style.height)),
+      ...partGlyphs.flatMap((glyph) => glyph.triangles),
+    ]
     const triangles = toOrigin(assembled)
     const manifold = inspectMesh(triangles)
     const partSheet = boundsOf(outline) ?? rects[id]
@@ -546,7 +563,7 @@ export function buildCompositeLattice(
         params: { part: id, edges: manifold.badEdges },
       })
     }
-    if (!manifold.connected) {
+    if (!manifold.connected && !base.raised) {
       warnings.push({
         code: 'lattice.warn.partDisconnected',
         params: { part: id, parts: manifold.components },
@@ -557,6 +574,7 @@ export function buildCompositeLattice(
       index: order + 1,
       position: POSITION[id],
       outline,
+      raised: partGlyphs.map((glyph) => glyph.outline),
       triangles,
       manifold,
       sheet: partSheet,
@@ -604,6 +622,10 @@ export function buildCompositeSvg(result: CompositeLatticeResult, gap = 8): stri
   const sx = (x: number): string => mm(x - ox)
   const sy = (y: number): string => mm(oy - y)
   const colours = ['#d9d9d9', '#cfcfcf', '#c6c6c6', '#bdbdbd']
+  const shiftOf = (id: LatticePartId): { dx: number; dy: number } => ({
+    dx: id === 'TR' || id === 'BR' ? shiftX : 0,
+    dy: id === 'TL' || id === 'TR' ? shiftY : 0,
+  })
 
   const pathOf = (outline: MultiPolygon, dx: number, dy: number): string =>
     outline
@@ -625,6 +647,30 @@ export function buildCompositeSvg(result: CompositeLatticeResult, gap = 8): stri
     return `<path d="${pathOf(part.outline, dx, dy)}" fill="${colours[index % colours.length]}" fill-rule="evenodd" stroke="#616161" stroke-width="0.2"/>`
   })
 
+  const raisedPaths = parts.flatMap((part) => {
+    const dx = part.id === 'TR' || part.id === 'BR' ? shiftX : 0
+    const dy = part.id === 'TL' || part.id === 'TR' ? shiftY : 0
+    return part.raised.map(
+      (glyph) => `<path d="${pathOf(glyph, dx, dy)}" fill="#8e8e8e" fill-rule="evenodd" stroke="none"/>`,
+    )
+  })
+
+  // The same nominal dovetail is drawn on both sides of every seam. It outlines
+  // the tenon material and the matching mortise void, so their sizes can be
+  // compared directly in the exploded view.
+  const jointOverlays = result.joints.flatMap((joint) => {
+    const polygonOf = (id: LatticePartId): string => {
+      const { dx, dy } = shiftOf(id)
+      return joint.shape
+        .map(([x, y]) => `${sx(x + dx)},${sy(y + dy)}`)
+        .join(' ')
+    }
+    return [joint.tenon, joint.mortise].map(
+      (id) =>
+        `<polygon points="${polygonOf(id)}" fill="none" stroke="#c46a2b" stroke-width="0.25" stroke-dasharray="0.7 0.5" stroke-linejoin="round"/>`,
+    )
+  })
+
   const labels = parts
     .map((part) => {
       const dx = part.id === 'TR' || part.id === 'BR' ? shiftX : 0
@@ -644,6 +690,8 @@ export function buildCompositeSvg(result: CompositeLatticeResult, gap = 8): stri
     `<svg xmlns="http://www.w3.org/2000/svg" width="${mm(width)}mm" height="${mm(height)}mm" viewBox="0 0 ${mm(width)} ${mm(height)}">`,
     `<rect width="${mm(width)}" height="${mm(height)}" fill="#ffffff"/>`,
     ...paths,
+    ...raisedPaths,
+    ...jointOverlays,
     crossPath,
     labels,
     '</svg>',

@@ -162,6 +162,45 @@ describe('buildLattice — explicit shapes', () => {
   })
 })
 
+describe('buildLattice — raised labels', () => {
+  it('prints the glyphs on top instead of cutting them out', () => {
+    const cut = buildLattice(fixtureGrid(), { labelStyle: 'cut' })
+    const raised = buildLattice(fixtureGrid(), { labelStyle: 'raised', labelHeight: 0.4 })
+    expect(raised.manifold.closed).toBe(true)
+    expect(raised.manifold.badEdges).toBe(0)
+    expect(raised.manifold.box.maxZ).toBeCloseTo(1, 6)
+    expect(raised.raised).not.toBeNull()
+    expect(raised.raised!.glyphs.length).toBeGreaterThan(20)
+    expect(raised.raised!.height).toBeCloseTo(0.4, 6)
+    // The plate keeps its solid top; the glyphs add material instead of removing it.
+    expect(raised.manifold.volume).toBeGreaterThan(cut.manifold.volume)
+    expect(raised.warnings).toEqual([])
+  })
+
+  it('uses the requested height above the plate', () => {
+    const lattice = buildLattice(fixtureGrid(), { labelStyle: 'raised', labelHeight: 0.9 })
+    expect(lattice.manifold.box.maxZ).toBeCloseTo(1.5, 6)
+  })
+
+  it('keeps raised labels on a tight extended sheet', () => {
+    const { mesh } = parseMesh(fixture)
+    const grid = buildGrid({
+      plate: { w: 235, h: 235 },
+      meshBounds: mesh.bounds!,
+      tapeWidth: 20,
+      meshXCount: mesh.xCount,
+      meshYCount: mesh.yCount,
+      extendToPlate: true,
+    })
+    const cut = buildLattice(grid, { labels: false })
+    const raised = buildLattice(grid, { labelStyle: 'raised', labelHeight: 0.3 })
+    expect(raised.manifold.closed).toBe(true)
+    expect(raised.raised!.glyphs.length).toBeGreaterThan(20)
+    expect(raised.manifold.volume).toBeGreaterThan(cut.manifold.volume)
+    expect(raised.warnings).toEqual([])
+  })
+})
+
 describe('buildLattice — walls', () => {
   it('collapses to a plain plate when the walls would swallow every cell', () => {
     const lattice = buildLattice(fixtureGrid(), {

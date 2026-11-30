@@ -713,7 +713,8 @@ A **thin plate with rectangular holes**, not a set of bars. One closed, manifold
 watertight solid — a slicer must not need any repair.
 
 ```
-solid = extrude( plateOutline  −  cellHoles  −  glyphHoles )   // uniform height H
+cut    = extrude( plateOutline  −  cellHoles  −  glyphHoles, H )
+raised = cut plate (no glyphHoles) + embossed glyph solids on top (H + labelHeight)
 ```
 
 - Outline = plate dimensions, so the sheet self-aligns on the plate.
@@ -722,13 +723,16 @@ solid = extrude( plateOutline  −  cellHoles  −  glyphHoles )   // uniform he
   0.4 nozzle; slicer then needs no infill and no gap fill).
 - Height `H`: default **0.6 mm** (3 layers at 0.2). Uniform. Cheap: ~2–3 g,
   10–15 min.
-- Labels: **through-cut stencil glyphs** in a wider border band (band ≥ 12 mm).
-  Holes, not raised text — that keeps it one simple manifold with no T-junctions
-  and no floating islands. Contrast comes from the bed showing through; recommend
-  printing in a light filament.
+- Labels: **through-cut stencil glyphs** in a wider border band (band ≥ 12 mm)
+  by default. Holes keep it one simple manifold with no T-junctions and no
+  floating islands; contrast comes from the bed showing through, so recommend
+  printing in a light filament. An optional **raised** label style prints the
+  same stencil glyphs as embossed solids fused to the top face, with an
+  adjustable height (default **0.4 mm** above the plate). Each character is one
+  merged solid, so it prints as a single island without floating pixels.
 - A stroke font (polyline → variable-width rectangle union) covers `A..Z` and
   `0..9`; 6 mm glyph height. Union strokes with `polygon-clipping`, subtract from
-  the plate.
+  the plate (cut) or extrude on top (raised).
 - Also cut: a `FRONT` marker + arrow so the sheet cannot be flipped by mistake.
 - Units mm, Z up, bottom face at `z = 0`, no transforms.
 - Export **binary STL** in the single working orientation described in §2.2.

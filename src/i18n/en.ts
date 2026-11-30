@@ -230,7 +230,15 @@ export const en: Record<string, string> = {
     'Width of one bridge; its ends are rounded.',
   'lattice.field.labels': 'Labels',
   'lattice.field.labels.hint':
-    'Cut row letters and column numbers into the solid rim. Only available for the frame and extended outlines.',
+    'Label rows and columns. Only available for the frame and extended outlines.',
+  'lattice.field.labelStyle': 'Labels',
+  'lattice.field.labelStyle.hint':
+    'Cut recesses the letters and numbers into the material; Raised prints them as an embossed layer on top.',
+  'lattice.labelStyle.cut': 'Cut',
+  'lattice.labelStyle.raised': 'Raised',
+  'lattice.field.labelHeight': 'Label height, mm',
+  'lattice.field.labelHeight.hint':
+    'How far the raised letters and numbers stand above the sheet. Only used by the raised style.',
   'lattice.field.outline': 'Outline',
   'lattice.field.outline.hint':
     'Auto uses a frame + bridges when the measured grid is inset by more than 5 mm; otherwise it uses the tight sheet. The other choices force one shape.',
@@ -281,6 +289,8 @@ export const en: Record<string, string> = {
   'lattice.cross.download': 'Download centre cross',
   'lattice.cross.arm': 'Arm width {width} mm',
   'lattice.composite.preview': 'Composite lattice preview (parts pulled apart, centre cross highlighted)',
+  'lattice.composite.jointCheck':
+    'The orange dashed line is the same dovetail outline on both the tenon and its mortise; in the exploded view the white gap between parts touches the mortise, which makes it look larger.',
   'lattice.composite.note':
     'Print the four parts and the centre cross separately. Press the outer dovetails together, then drop the cross into the four centre cells; its tunnel goes over the four cut walls. Raise the dovetail or cross clearance if the fit is tight.',
 

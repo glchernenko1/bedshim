@@ -4,10 +4,10 @@ Last updated: 2026-11-27. `SPEC.md` is the contract; this file
 records the implementation state, every deliberate deviation and what is left.
 Read this first when resuming.
 
-## Current state — 2026-11-27 (deploy 0.8.1)
+## Current state — 2026-11-27 (deploy 0.8.2)
 
 The app is now an **online** client-side build: the header badge is the build
-version (`v0.8.1`, injected from `package.json` by Vite), not the old
+version (`v0.8.2`, injected from `package.json` by Vite), not the old
 "offline · no backend" label. GitHub Pages still builds on every push to
 `main` (`.github/workflows/pages.yml`).
 
@@ -67,6 +67,12 @@ separate centre cross**:
   each moved to the print origin. The preview pulls the quadrants apart and
   highlights the orange centre cross. The technical "closed manifold" tag was
   removed; real problems still appear as warnings.
+- The exploded preview draws the **same nominal dovetail outline** (orange
+  dashed) on both the tenon and its mortise, so the two can be compared without
+  the white gap between parts masking the pocket. A regression test asserts
+  that the tenon material and the mortise void have the same area and bounds
+  for every seam. At zero clearance this is a nominal-size fit; use the dovetail
+  clearance field for printer tolerance.
 - `src/core/geometry/composite.ts` + `composite.test.ts` cover split lines,
   one tenon/mortise per part, no overlap, clearance only on the tenon, the
   centre tunnel, manifold parts and the preview.
@@ -75,7 +81,24 @@ separate centre cross**:
   The technical "closed manifold" tag was removed; real geometry problems stay
   as warnings.
 
-Verification: **197 tests in 18 files**, `npm run typecheck` and `npm run build`
+### Raised labels (0.8.2)
+
+- The Lattice tab now has a **Labels: Cut / Raised** switch next to the label
+  toggle. `Cut` keeps the previous through-cut stencil holes. `Raised` keeps
+  the plate top solid and prints the same 3×5 stencil glyphs as embossed solids
+  on top; each character is merged into one island, so there are no floating
+  pixels.
+- **Label height, mm** controls how far the raised glyphs stand above the
+  plate (default 0.4, UI 0.1–2). The glyphs sink 0.12 mm into the plate so the
+  slicer fuses them, and the total sheet height becomes `height + labelHeight`.
+- Raised glyphs add material, so the estimated volume and weight include them.
+  They are separate solids standing on the plate, so the deliberate extra mesh
+  components do not raise the "disconnected" warning; closed/bad-edge checks
+  still apply. The composite lattice assigns each glyph to its quadrant and
+  keeps it at the print origin, and the flat previews draw raised glyphs in a
+  darker tone.
+
+Verification: **202 tests in 18 files**, `npm run typecheck` and `npm run build`
 pass. Deploy by pushing `main`; Pages runs tests and build again.
 
 ## Next session — start here (2026-11-25)
